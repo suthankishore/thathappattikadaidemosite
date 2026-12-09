@@ -1,6 +1,7 @@
 import React from 'react';
 import { Printer, PlusCircle, CheckCircle2, X } from 'lucide-react';
 import { formatCurrency, formatDateTime } from '../../utils/formatters';
+import { UpiQrCard } from './UpiQrCard';
 
 export const ReceiptModal = ({ isOpen, bill, onClose, onStartNewBill }) => {
   if (!isOpen || !bill) return null;
@@ -124,6 +125,9 @@ export const ReceiptModal = ({ isOpen, bill, onClose, onStartNewBill }) => {
                     <span>{formatCurrency(bill.change_amount)}</span>
                   </div>
                 </>
+              )}
+              {bill.payment_method === 'UPI' && (
+                <UpiQrCard amount={bill.total} variant="receipt" />
               )}
             </div>
 
