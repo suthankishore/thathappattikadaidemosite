@@ -1,6 +1,7 @@
 const API_BASE = import.meta.env.VITE_API_URL || '';
+const inFlightGetRequests = new Map();
 
-async function request(endpoint, options = {}) {
+async function executeRequest(endpoint, options = {}) {
   const token = localStorage.getItem('tpk_token');
   const headers = {
     'Content-Type': 'application/json',
@@ -8,10 +9,15 @@ async function request(endpoint, options = {}) {
     ...options.headers,
   };
 
-  const response = await fetch(`${API_BASE}${endpoint}`, {
-    ...options,
-    headers,
-  });
+  let response;
+  try {
+    response = await fetch(`${API_BASE}${endpoint}`, {
+      ...options,
+      headers,
+    });
+  } catch {
+    throw new Error('Network error: unable to reach the server. Please check your connection and try again.');
+  }
 
   if (response.status === 401) {
     // If unauthorized and not already on login, redirect
@@ -24,10 +30,36 @@ async function request(endpoint, options = {}) {
 
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const errorMsg = data.error || `Error ${response.status}: ${response.statusText}`;
+    if (response.status === 429) {
+      throw new Error(
+        data.error || 'Too many requests (429). Please wait a moment and try again.'
+      );
+    }
+    const statusLabel = response.statusText ? `: ${response.statusText}` : '';
+    const errorMsg = data.error || `Error ${response.status}${statusLabel}`;
     throw new Error(errorMsg);
   }
   return data;
+}
+
+function request(endpoint, options = {}) {
+  const method = (options.method || 'GET').toUpperCase();
+
+  // Deduplicate simultaneous in-flight GET calls (no automatic retries on failure)
+  if (method === 'GET') {
+    const existing = inFlightGetRequests.get(endpoint);
+    if (existing) {
+      return existing;
+    }
+
+    const promise = executeRequest(endpoint, options).finally(() => {
+      inFlightGetRequests.delete(endpoint);
+    });
+    inFlightGetRequests.set(endpoint, promise);
+    return promise;
+  }
+
+  return executeRequest(endpoint, options);
 }
 
 export const api = {

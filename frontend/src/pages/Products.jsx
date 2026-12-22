@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { 
   Plus, 
   Edit, 
@@ -10,7 +10,8 @@ import {
   UtensilsCrossed,
   Image as ImageIcon,
   Check,
-  Sparkles
+  Sparkles,
+  RefreshCw
 } from 'lucide-react';
 import { AppLayout } from '../components/layout/AppLayout';
 import { formatCurrency } from '../utils/formatters';
@@ -51,7 +52,16 @@ export const Products = () => {
   const [formLoading, setFormLoading] = useState(false);
   const [formError, setFormError] = useState(null);
 
-  const fetchData = async () => {
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const fetchData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -59,17 +69,43 @@ export const Products = () => {
         api.getCategories(),
         api.getProducts({ include_inactive: true })
       ]);
+      if (!isMountedRef.current) return;
       setCategories(catsRes.categories || []);
       setProducts(prodsRes.products || []);
     } catch (err) {
+      if (!isMountedRef.current) return;
       setError(err.message || 'Failed to load products list.');
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchData();
+    let active = true;
+    (async () => {
+      try {
+        const [catsRes, prodsRes] = await Promise.all([
+          api.getCategories(),
+          api.getProducts({ include_inactive: true })
+        ]);
+        if (!active) return;
+        setCategories(catsRes.categories || []);
+        setProducts(prodsRes.products || []);
+        setError(null);
+      } catch (err) {
+        if (!active) return;
+        setError(err.message || 'Failed to load products list.');
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const openAddModal = () => {
@@ -213,9 +249,17 @@ export const Products = () => {
               <p className="text-sm font-medium">Loading products list...</p>
             </div>
           ) : error ? (
-            <div className="p-8 text-center text-red-600">
-              <p className="font-bold mb-1">Failed to load products</p>
-              <p className="text-xs">{error}</p>
+            <div className="p-8 text-center text-red-600 bg-red-50/60">
+              <p className="font-bold text-sm mb-1">Failed to load products</p>
+              <p className="text-xs mb-4">{error}</p>
+              <button
+                type="button"
+                onClick={fetchData}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-xl shadow"
+              >
+                <RefreshCw size={14} />
+                <span>Retry</span>
+              </button>
             </div>
           ) : filtered.length === 0 ? (
             <div className="p-12 text-center text-zinc-400">

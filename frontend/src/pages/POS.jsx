@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Search, Loader2, RefreshCw } from 'lucide-react';
 import { AppLayout } from '../components/layout/AppLayout';
 import { CategoryTabs } from '../components/pos/CategoryTabs';
@@ -24,7 +24,16 @@ export const POS = () => {
   const [completedBill, setCompletedBill] = useState(null);
   const [isMobileCartOpen, setIsMobileCartOpen] = useState(false);
 
-  const fetchData = async () => {
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const fetchData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -32,17 +41,43 @@ export const POS = () => {
         api.getCategories(),
         api.getProducts({ include_inactive: false })
       ]);
+      if (!isMountedRef.current) return;
       setCategories(catsRes.categories || []);
       setProducts(prodsRes.products || []);
     } catch (err) {
+      if (!isMountedRef.current) return;
       setError(err.message || 'Failed to load menu. Please check backend connection.');
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchData();
+    let active = true;
+    (async () => {
+      try {
+        const [catsRes, prodsRes] = await Promise.all([
+          api.getCategories(),
+          api.getProducts({ include_inactive: false })
+        ]);
+        if (!active) return;
+        setCategories(catsRes.categories || []);
+        setProducts(prodsRes.products || []);
+        setError(null);
+      } catch (err) {
+        if (!active) return;
+        setError(err.message || 'Failed to load menu. Please check backend connection.');
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Filter products by active category and search term
